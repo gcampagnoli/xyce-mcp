@@ -25,9 +25,25 @@ Xyce errors and warnings, and the text of the other outputs (`.four`, `.fft`, `.
 * Every default output file goes to a temporary directory; `simulate_file` with
   `save_outputs` copies them next to the netlist.
 
+## Parallel simulations
+
+With `processes` above 1, `simulate` and `simulate_file` run Xyce under Open MPI:
+
+```sh
+mpirun -np 8 --bind-to core --report-bindings Xyce circuit.cir
+```
+
+The result reports `processes` and the `bindings` printed by `mpirun`. The default is 1 (Xyce
+alone): parallel runs pay off on large circuits only. A request above `--max-processes` (the
+physical cores) is reduced to it. When the server runs as root, `--allow-run-as-root` is added.
+
+`--bind-to core` pins every run starting from the same cores: if several parallel simulations
+may run at the same time, start the server with `--bind-to none`.
+
 ## Build
 
-C++17, CMake and [nlohmann/json](https://github.com/nlohmann/json); Xyce at run time.
+C++17, CMake and [nlohmann/json](https://github.com/nlohmann/json); Xyce and, for parallel runs,
+Open MPI at run time.
 
 ```sh
 cmake -S . -B build
@@ -56,6 +72,10 @@ read at every call).
 --root DIR           directory whose netlists simulate_file may run (repeatable)
 --proxy-config FILE  mcp-proxy-server.json: its upload_dir is a root too
 --include-dir DIR    extra directory netlists may .include from (repeatable)
+--mpirun PATH        mpirun executable (default: mpirun from PATH)
+--processes N        default MPI processes per simulation (1: without mpirun)
+--max-processes N    largest number a client may ask for (the physical cores)
+--bind-to WHAT       mpirun --bind-to (default core)
 --timeout S          default simulation timeout (60 s)
 --max-timeout S      largest timeout a client may ask for (600 s)
 --max-points N       default points returned per vector (500)

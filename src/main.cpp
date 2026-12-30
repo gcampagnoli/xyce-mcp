@@ -53,6 +53,10 @@ void usage(std::ostream& os) {
           "  --proxy-config FILE  mcp-proxy-server.json: its upload_dir, the shared folder of the\n"
           "                       proxy, is a root too (read again at every call)\n"
           "  --include-dir DIR    extra directory netlists may .include from (repeatable)\n"
+          "  --mpirun PATH        mpirun executable (default: mpirun from PATH)\n"
+          "  --processes N        default MPI processes per simulation (default 1: without mpirun)\n"
+          "  --max-processes N    largest number a client may ask for (default: the physical cores)\n"
+          "  --bind-to WHAT       mpirun --bind-to (default core; none when simulations run together)\n"
           "  --timeout S          default simulation timeout in seconds (default 60)\n"
           "  --max-timeout S      largest timeout a client may ask for (default 600)\n"
           "  --max-points N       default points returned per vector (default 500)\n"
@@ -95,6 +99,10 @@ int main(int argc, char** argv) {
         else if (a == "--root") cfg.roots.emplace_back(value());
         else if (a == "--proxy-config") cfg.proxy_config = value();
         else if (a == "--include-dir") cfg.include_dirs.emplace_back(value());
+        else if (a == "--mpirun") cfg.mpirun = value();
+        else if (a == "--processes") cfg.default_processes = to_int("--processes", value());
+        else if (a == "--max-processes") cfg.max_processes = to_int("--max-processes", value());
+        else if (a == "--bind-to") cfg.bind_to = value();
         else if (a == "--timeout") cfg.default_timeout_s = to_int("--timeout", value());
         else if (a == "--max-timeout") cfg.max_timeout_s = to_int("--max-timeout", value());
         else if (a == "--max-points") cfg.default_max_points = to_int("--max-points", value());

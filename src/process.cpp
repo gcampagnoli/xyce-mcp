@@ -22,14 +22,15 @@ namespace xymcp {
 namespace {
 std::atomic<bool> g_stop{false};
 std::atomic<pid_t> g_child{0};  // the process being waited for
+constexpr std::chrono::milliseconds kGrace{3000};
 }  // namespace
 
 void request_stop() noexcept {
     g_stop = true;
     const pid_t pid = g_child.load();
     if (pid > 0) {
-        kill(-pid, SIGKILL);
-        kill(pid, SIGKILL);
+        kill(-pid, SIGTERM);
+        kill(pid, SIGTERM);
     }
 }
 
@@ -127,19 +128,34 @@ ProcessResult run_process(const std::vector<std::string>& argv,
     using clock = std::chrono::steady_clock;
     const auto deadline = clock::now() + std::chrono::milliseconds(timeout_ms);
     char buf[65536];
+    // Timeout or closing: SIGTERM first, so that mpirun can end its ranks (they are in
+    // process groups of their own), SIGKILL after a grace period.
+    bool terminating = false;
+    clock::time_point kill_at;
+    auto terminate = [&]() {
+        if (terminating) return;
+        terminating = true;
+        kill_at = clock::now() + kGrace;
+        kill(-pid, SIGTERM);
+        kill(pid, SIGTERM);
+    };
     for (;;) {
         if (stop_requested()) {
             r.cancelled = true;
-            kill(-pid, SIGKILL);
-            kill(pid, SIGKILL);
-            break;
+            terminate();
         }
-        const auto left = std::chrono::duration_cast<std::chrono::milliseconds>(deadline - clock::now()).count();
-        if (left <= 0) {
+        auto left = std::chrono::duration_cast<std::chrono::milliseconds>(deadline - clock::now()).count();
+        if (left <= 0 && !terminating) {
             r.timed_out = true;
-            kill(-pid, SIGKILL);
-            kill(pid, SIGKILL);
-            break;
+            terminate();
+        }
+        if (terminating) {
+            left = std::chrono::duration_cast<std::chrono::milliseconds>(kill_at - clock::now()).count();
+            if (left <= 0) {
+                kill(-pid, SIGKILL);
+                kill(pid, SIGKILL);
+                break;
+            }
         }
         pollfd pfd{out[0], POLLIN, 0};
         const int pr = poll(&pfd, 1, static_cast<int>(left > 1000 ? 1000 : left));
@@ -168,8 +184,8 @@ ProcessResult run_process(const std::vector<std::string>& argv,
         const pid_t w = waitpid(pid, &status, WNOHANG);
         if (w == pid) break;
         if (w < 0 && errno != EINTR) break;
-        if (stop_requested()) {
-            r.cancelled = true;
+        if (stop_requested() || (terminating && clock::now() >= kill_at)) {
+            if (stop_requested()) r.cancelled = true;
             kill(-pid, SIGKILL);
             kill(pid, SIGKILL);
             while (waitpid(pid, &status, 0) < 0 && errno == EINTR) {

@@ -23,6 +23,10 @@ struct Config {
     std::filesystem::path proxy_config;
     std::vector<std::filesystem::path> include_dirs;   // extra directories netlists may read
     bool unsafe = false;                               // skip the netlist checks
+    std::string mpirun = "mpirun";                     // used when processes > 1
+    std::string bind_to = "core";                      // mpirun --bind-to
+    int default_processes = 1;                         // 1: Xyce alone, without mpirun
+    int max_processes = 0;                             // 0: the physical cores of the host
     int default_timeout_s = 60;
     int max_timeout_s = 600;
     int default_max_points = 500;
@@ -52,6 +56,7 @@ private:
         int precision;
         int timeout_s;
         std::string log;
+        int processes;
     };
     Options parse_options(const json& args) const;
     // Runs netlist_path (netlist is its text) in cwd and collects the results. Every file

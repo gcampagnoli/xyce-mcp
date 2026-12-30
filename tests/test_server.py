@@ -7,6 +7,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 
 SERVER = None
@@ -136,6 +137,40 @@ R2 b 0 {r}
                             ".noise V(b) V1 dec 1 1 10\n")
         out, err = self.c.call("simulate_file", path="p/n.cir")
         self.assertFalse(err, out)
+
+    @unittest.skipUnless(shutil.which("mpirun") and (os.cpu_count() or 1) >= 4, "no mpirun or too few cores")
+    def test_parallel(self):
+        ladder = "ladder\nV1 n0 0 SIN(0 1 1k)\n" + "".join(
+            f"R{i} n{i - 1} n{i} 100\nC{i} n{i} 0 10n\n" for i in range(1, 41)
+        ) + ".tran 1u 1m\n.measure tran mx max v(n40)\n"
+        serial, err = self.c.call("simulate", netlist=ladder, vectors=["v(n40)"])
+        self.assertFalse(err, serial)
+        for net in (ladder, ladder + ".print tran v(n40)\n"):
+            out, err = self.c.call("simulate", netlist=net, vectors=["v(n40)"], processes=2)
+            self.assertFalse(err, out)
+            self.assertEqual(out["processes"], 2)
+            self.assertEqual(len(out["bindings"]), 2, out)
+            self.assertAlmostEqual(out["measurements"][0]["value"], serial["measurements"][0]["value"], places=4)
+        info, _ = self.c.call("xyce_info")
+        out, err = self.c.call("simulate", netlist=RC, processes=100000)
+        self.assertEqual(out["processes"], info["max_processes"])
+
+    def test_parallel_timeout_leaves_nothing(self):
+        slow = "slow\nV1 a 0 SIN(0 1 1MEG)\nR1 a 0 1k\n.tran 1n 100 0 1n\n.print tran v(a)\n"
+        # A TMPDIR of its own: the command lines of its Xyce processes can be told apart.
+        os.environ["TMPDIR"] = self.dir
+        try:
+            c = Client()
+        finally:
+            del os.environ["TMPDIR"]
+        try:
+            out, err = c.call("simulate", netlist=slow, timeout_s=3, processes=2)
+            self.assertIn("killed", out["error"])
+            time.sleep(1)
+            left = subprocess.run(["pgrep", "-af", self.dir + "/xyce-mcp[.]"], capture_output=True, text=True).stdout
+            self.assertEqual(left, "")
+        finally:
+            c.close()
 
     def test_refused(self):
         secret = os.path.join(self.dir, "secret")

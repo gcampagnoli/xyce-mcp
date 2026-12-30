@@ -9,8 +9,12 @@
 #include <cstdlib>
 #include <fstream>
 #include <regex>
+#include <set>
 #include <sstream>
 #include <stdexcept>
+#include <thread>
+
+#include <unistd.h>
 
 #include "process.hpp"
 #include "rawfile.hpp"
@@ -33,9 +37,24 @@ constexpr const char* kInstructions =
     "server, e.g. one uploaded with proxy__upload. Without any .print line every node voltage and "
     "source current comes back (vectors named as nodes, e.g. OUT, V1#branch); with .print lines "
     "only what they list, expressions and lead currents included (e.g. .print tran V(out) I(R1) "
-    "P(R1)). Results are decimated to max_points (min/max computed on every point), followed by "
+    "P(R1)). processes > 1 runs Xyce in parallel with mpirun, one MPI process per core: worth it "
+    "for large circuits only, small ones are faster with 1. Results are decimated to max_points (min/max computed on every point), followed by "
     ".measure results, errors and warnings. This is Xyce, not ngspice: there are no .control "
     "blocks.";
+
+// Physical cores, what "mpirun --bind-to core" can give: one per set of thread siblings.
+int physical_cores() {
+    std::set<std::string> cores;
+    std::error_code ec;
+    for (const auto& e : fs::directory_iterator("/sys/devices/system/cpu", ec)) {
+        std::ifstream f(e.path() / "topology" / "thread_siblings_list");
+        std::string siblings;
+        if (std::getline(f, siblings)) cores.insert(siblings);
+    }
+    if (!cores.empty()) return static_cast<int>(cores.size());
+    const unsigned n = std::thread::hardware_concurrency();
+    return n ? static_cast<int>(n) : 1;
+}
 
 struct ToolError : std::runtime_error {
     using std::runtime_error::runtime_error;
@@ -124,6 +143,10 @@ json common_properties() {
         {"timeout_s", {{"type", "integer"},
                        {"minimum", 1},
                        {"description", "Seconds before Xyce is killed. Default 60."}}},
+        {"processes", {{"type", "integer"},
+                       {"minimum", 1},
+                       {"description", "MPI processes: above 1 Xyce runs in parallel under mpirun. For "
+                                       "large circuits; xyce_info lists the default and the maximum."}}},
         {"log", {{"type", "string"},
                  {"enum", {"auto", "full", "none"}},
                  {"description", "Xyce output: auto = its tail when something went wrong (default), "
@@ -134,6 +157,8 @@ json common_properties() {
 } // namespace
 
 Server::Server(Config cfg) : cfg_(std::move(cfg)) {
+    if (cfg_.max_processes <= 0) cfg_.max_processes = physical_cores();
+    cfg_.default_processes = std::clamp(cfg_.default_processes, 1, cfg_.max_processes);
     policy_.unsafe = cfg_.unsafe;
     for (auto* list : {&cfg_.roots, &cfg_.include_dirs}) {
         for (auto& d : *list) {
@@ -291,6 +316,10 @@ json Server::tool_info() {
         {"max_timeout_s", cfg_.max_timeout_s},
         {"default_max_points", cfg_.default_max_points},
         {"max_points", cfg_.max_points_limit},
+        {"mpirun", cfg_.mpirun},
+        {"bind_to", cfg_.bind_to},
+        {"default_processes", cfg_.default_processes},
+        {"max_processes", cfg_.max_processes},
     };
     if (!cfg_.proxy_config.empty()) info["proxy_config"] = cfg_.proxy_config.string();
     if (!proxy_error_.empty()) info["roots_error"] = proxy_error_;
@@ -329,6 +358,7 @@ Server::Options Server::parse_options(const json& args) const {
         throw ToolError("complex_format must be db, magphase or reim");
     o.precision = std::clamp(args.value("precision", 6), 3, 17);
     o.timeout_s = std::clamp(args.value("timeout_s", cfg_.default_timeout_s), 1, cfg_.max_timeout_s);
+    o.processes = std::clamp(args.value("processes", cfg_.default_processes), 1, cfg_.max_processes);
     o.log = args.value("log", std::string("auto"));
     if (o.log != "auto" && o.log != "full" && o.log != "none") throw ToolError("log must be auto, full or none");
     return o;
@@ -430,7 +460,13 @@ json Server::run(const NetlistInfo& info, const std::string& netlist, const fs::
 
     // -o keeps every output file (also the ones .print names) under our basename; -r, which
     // replaces the .print output, gives all the node voltages when there is no .print.
-    std::vector<std::string> argv{cfg_.xyce, "-quiet", "-o", (out_dir / base).string()};
+    std::vector<std::string> argv;
+    if (opt.processes > 1) {
+        argv = {cfg_.mpirun, "-np", std::to_string(opt.processes), "--bind-to", cfg_.bind_to, "--report-bindings"};
+        // mcp-proxy-server may run its services as root, which Open MPI refuses by default.
+        if (geteuid() == 0) argv.push_back("--allow-run-as-root");
+    }
+    argv.insert(argv.end(), {cfg_.xyce, "-quiet", "-o", (out_dir / base).string()});
     if (!print) {
         argv.push_back("-r");
         argv.push_back((out_dir / (base + ".raw")).string());
@@ -598,6 +634,19 @@ json Server::run(const NetlistInfo& info, const std::string& netlist, const fs::
     else if (pr.exit_code != 0) out["error"] = "Xyce exited with status " + std::to_string(pr.exit_code);
     else if (nothing) out["error"] = "no results: does the netlist have an analysis (.tran, .ac, .dc, .op, ...)?";
     out["elapsed_s"] = round_sig(elapsed, 3);
+    out["processes"] = opt.processes;
+    if (opt.processes > 1) {
+        // --report-bindings: "[host:pid] Rank 0 bound to package[0][core:L0]"
+        json bindings = json::array();
+        std::istringstream is(pr.output);
+        std::string line;
+        while (std::getline(is, line)) {
+            const auto at = line.find("Rank ");
+            if (at != std::string::npos && line.find(" bound ", at) != std::string::npos)
+                bindings.push_back(line.substr(at));
+        }
+        out["bindings"] = std::move(bindings);
+    }
     if (jplots.size() < plots.size()) out["plots_omitted"] = plots.size() - jplots.size();
     out["plots"] = std::move(jplots);
     if (!missing.empty()) out["missing_vectors"] = missing;

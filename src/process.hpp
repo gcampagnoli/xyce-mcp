@@ -23,7 +23,7 @@ struct ProcessResult {
 
 // Runs argv[0] (looked up in PATH) in cwd with stdin from /dev/null, collecting stdout
 // and stderr up to max_output bytes. The child gets its own process group: on timeout the
-// whole group is killed. DISPLAY is removed from its environment, so that nothing
+// whole group gets SIGTERM, and SIGKILL if still there a few seconds later. DISPLAY is removed from its environment, so that nothing
 // opens windows on the server.
 ProcessResult run_process(const std::vector<std::string>& argv,
                           const std::filesystem::path& cwd,
