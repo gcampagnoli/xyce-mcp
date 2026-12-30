@@ -26,6 +26,8 @@ namespace fs = std::filesystem;
 namespace xymcp {
 namespace {
 
+constexpr int kLongestTimeout = 2000000;  // seconds: still an int in milliseconds
+
 constexpr double kPi = 3.14159265358979323846;
 
 constexpr const char* kSupportedProtocols[] = {"2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"};
@@ -141,8 +143,9 @@ json common_properties() {
                        {"maximum", 17},
                        {"description", "Significant digits of returned numbers. Default 6."}}},
         {"timeout_s", {{"type", "integer"},
-                       {"minimum", 1},
-                       {"description", "Seconds before Xyce is killed. Default 60."}}},
+                       {"minimum", 0},
+                       {"description", "Seconds before Xyce is killed, 0 = no timeout. Default: no "
+                                       "timeout, unless xyce_info says otherwise."}}},
         {"processes", {{"type", "integer"},
                        {"minimum", 1},
                        {"description", "MPI processes: above 1 Xyce runs in parallel under mpirun. For "
@@ -357,7 +360,10 @@ Server::Options Server::parse_options(const json& args) const {
     if (o.complex_format != "db" && o.complex_format != "magphase" && o.complex_format != "reim")
         throw ToolError("complex_format must be db, magphase or reim");
     o.precision = std::clamp(args.value("precision", 6), 3, 17);
-    o.timeout_s = std::clamp(args.value("timeout_s", cfg_.default_timeout_s), 1, cfg_.max_timeout_s);
+    // 0 = no timeout; a server limit (--max-timeout) applies to that too.
+    o.timeout_s = std::clamp(args.value("timeout_s", cfg_.default_timeout_s), 0, kLongestTimeout);
+    if (cfg_.max_timeout_s > 0 && (o.timeout_s == 0 || o.timeout_s > cfg_.max_timeout_s))
+        o.timeout_s = cfg_.max_timeout_s;
     o.processes = std::clamp(args.value("processes", cfg_.default_processes), 1, cfg_.max_processes);
     o.log = args.value("log", std::string("auto"));
     if (o.log != "auto" && o.log != "full" && o.log != "none") throw ToolError("log must be auto, full or none");

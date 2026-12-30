@@ -65,6 +65,13 @@ mcp-proxy-services enable xyce   # tools xyce__simulate, xyce__simulate_file, ..
 `simulate_file` works on the proxy's shared folder (`upload_dir` in `mcp-proxy-server.json`,
 read at every call).
 
+## Timeouts
+
+The server sets no timeout: a simulation runs until Xyce ends, unless a call passes
+`timeout_s`. mcp-proxy-server has its own, which cannot be disabled: `xyce.json` sets
+`request_timeout_ms` to its maximum, 24 hours. A simulation that never ends is stopped by
+restarting the service.
+
 ## Options
 
 ```
@@ -76,8 +83,8 @@ read at every call).
 --processes N        default MPI processes per simulation (1: without mpirun)
 --max-processes N    largest number a client may ask for (the physical cores)
 --bind-to WHAT       mpirun --bind-to (default core)
---timeout S          default simulation timeout (60 s)
---max-timeout S      largest timeout a client may ask for (600 s)
+--timeout S          default simulation timeout (0: none)
+--max-timeout S      largest timeout a client may ask for (0: no limit)
 --max-points N       default points returned per vector (500)
 --allow-unsafe       skip the path checks: only for trusted clients
 ```

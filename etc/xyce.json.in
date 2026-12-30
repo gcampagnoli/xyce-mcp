@@ -2,7 +2,8 @@
   "mcpServers": {
     "xyce": {
       "command": "@XYCE_MCP_BINARY@",
-      "args": ["--proxy-config", "@XYCE_MCP_PROXY_CONFDIR@/mcp-proxy-server.json"]
+      "args": ["--proxy-config", "@XYCE_MCP_PROXY_CONFDIR@/mcp-proxy-server.json"],
+      "request_timeout_ms": 86400000
     }
   }
 }

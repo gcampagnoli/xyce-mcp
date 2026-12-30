@@ -145,6 +145,7 @@ ProcessResult run_process(const std::vector<std::string>& argv,
             terminate();
         }
         auto left = std::chrono::duration_cast<std::chrono::milliseconds>(deadline - clock::now()).count();
+        if (timeout_ms <= 0) left = 1000;  // no timeout: only wake up to look for a stop request
         if (left <= 0 && !terminating) {
             r.timed_out = true;
             terminate();

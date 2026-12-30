@@ -57,8 +57,8 @@ void usage(std::ostream& os) {
           "  --processes N        default MPI processes per simulation (default 1: without mpirun)\n"
           "  --max-processes N    largest number a client may ask for (default: the physical cores)\n"
           "  --bind-to WHAT       mpirun --bind-to (default core; none when simulations run together)\n"
-          "  --timeout S          default simulation timeout in seconds (default 60)\n"
-          "  --max-timeout S      largest timeout a client may ask for (default 600)\n"
+          "  --timeout S          default simulation timeout in seconds (default 0: none)\n"
+          "  --max-timeout S      largest timeout a client may ask for (default 0: no limit)\n"
           "  --max-points N       default points returned per vector (default 500)\n"
           "  --allow-unsafe       skip the netlist checks (paths outside the\n"
           "                       allowed directories): only for trusted clients\n"
@@ -66,11 +66,11 @@ void usage(std::ostream& os) {
           "  -h, --help           this help\n";
 }
 
-int to_int(const char* opt, const char* v) {
+int to_int(const char* opt, const char* v, long min = 1) {
     char* end = nullptr;
     const long n = std::strtol(v, &end, 10);
-    if (!end || *end || n <= 0 || n > 1000000000) {
-        std::cerr << "xyce-mcp: " << opt << ": not a positive number: " << v << "\n";
+    if (!end || *end || n < min || n > 1000000000) {
+        std::cerr << "xyce-mcp: " << opt << ": not a valid number: " << v << "\n";
         std::exit(2);
     }
     return static_cast<int>(n);
@@ -103,8 +103,8 @@ int main(int argc, char** argv) {
         else if (a == "--processes") cfg.default_processes = to_int("--processes", value());
         else if (a == "--max-processes") cfg.max_processes = to_int("--max-processes", value());
         else if (a == "--bind-to") cfg.bind_to = value();
-        else if (a == "--timeout") cfg.default_timeout_s = to_int("--timeout", value());
-        else if (a == "--max-timeout") cfg.max_timeout_s = to_int("--max-timeout", value());
+        else if (a == "--timeout") cfg.default_timeout_s = to_int("--timeout", value(), 0);
+        else if (a == "--max-timeout") cfg.max_timeout_s = to_int("--max-timeout", value(), 0);
         else if (a == "--max-points") cfg.default_max_points = to_int("--max-points", value());
         else if (a == "--allow-unsafe") cfg.unsafe = true;
         else if (a == "--version") {
@@ -119,7 +119,7 @@ int main(int argc, char** argv) {
             return 2;
         }
     }
-    if (cfg.default_timeout_s > cfg.max_timeout_s) cfg.max_timeout_s = cfg.default_timeout_s;
+    if (cfg.max_timeout_s > 0 && cfg.default_timeout_s > cfg.max_timeout_s) cfg.max_timeout_s = cfg.default_timeout_s;
     if (cfg.default_max_points < 2) cfg.default_max_points = 2;
     if (cfg.default_max_points > cfg.max_points_limit) cfg.max_points_limit = cfg.default_max_points;
 

@@ -202,6 +202,19 @@ R2 b 0 {r}
         self.assertTrue(err)
         self.assertIn("killed", out["error"])
 
+    def test_no_timeout_by_default(self):
+        info, _ = self.c.call("xyce_info")
+        self.assertEqual((info["default_timeout_s"], info["max_timeout_s"]), (0, 0))
+        out, err = self.c.call("simulate", netlist=RC, timeout_s=0)
+        self.assertFalse(err, out)
+        c = Client("--max-timeout", "1")
+        try:
+            slow = "slow\nV1 a 0 SIN(0 1 1MEG)\nR1 a 0 1k\n.tran 1n 100 0 1n\n.print tran v(a)\n"
+            out, err = c.call("simulate", netlist=slow, timeout_s=0)
+            self.assertIn("killed", out["error"])
+        finally:
+            c.close()
+
     def test_proxy_config(self):
         conf = os.path.join(self.dir, "proxy.json")
         with open(conf, "w") as f:

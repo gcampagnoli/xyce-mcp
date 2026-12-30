@@ -27,8 +27,8 @@ struct Config {
     std::string bind_to = "core";                      // mpirun --bind-to
     int default_processes = 1;                         // 1: Xyce alone, without mpirun
     int max_processes = 0;                             // 0: the physical cores of the host
-    int default_timeout_s = 60;
-    int max_timeout_s = 600;
+    int default_timeout_s = 0;                         // 0: no timeout
+    int max_timeout_s = 0;                             // 0: no limit
     int default_max_points = 500;
     int max_points_limit = 100000;
     std::size_t max_values = 400000;                   // numbers returned by one call
